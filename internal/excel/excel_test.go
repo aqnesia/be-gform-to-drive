@@ -37,6 +37,13 @@ func TestReadAndGenerate(t *testing.T) {
 	cv.GolonganDarah = student.NormalizeGolonganDarah(cv.GolonganDarah)
 	cv.Agama = student.NormalizeAgama(cv.Agama)
 	cv.StatusPernikahan = student.NormalizeStatusNikah(cv.StatusPernikahan)
+	cv.HasilUjian = student.HasilUjianData{
+		BahasaJepang: "80点",
+		Matematika:   "90点",
+		PushUp:       "45",
+		SitUp:        "40",
+		Grip:         "35",
+	}
 
 	err = GenerateCV(templatePath, cv, outputPath)
 	if err != nil {
@@ -109,5 +116,16 @@ func TestReadAndGenerate(t *testing.T) {
 		}
 	}
 
-	t.Logf("Sukses generate dan verifikasi 4 poin revisi! G4 = %s", g4)
+	// 5. Hasil Ujian: 日本語試験 (A50) dan 数学 (C50) harus kosong, PushUp (D50) terisi
+	a50, _ := outF.GetCellValue(sheet, "A50")
+	c50, _ := outF.GetCellValue(sheet, "C50")
+	d50, _ := outF.GetCellValue(sheet, "D50")
+	if a50 != "" || c50 != "" {
+		t.Errorf("A50 (日本語試験) dan C50 (数学) harus kosong, got A50=%q C50=%q", a50, c50)
+	}
+	if d50 != "45" {
+		t.Errorf("D50 (PushUp) harus terisi 45, got %q", d50)
+	}
+
+	t.Logf("Sukses generate dan verifikasi seluruh revisi! G4 = %s", g4)
 }

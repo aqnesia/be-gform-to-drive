@@ -51,74 +51,55 @@ func NewService(cfg *config.Config, glossaryPath string) (*Service, error) {
 	}, nil
 }
 
-// TranslateCV menerjemahkan teks bebas pada data CV dan mengembalikan objek CVData yang telah diperbarui
+// TranslateCV menerjemahkan hanya field yang belum diisi (mis. katakana nama jika kosong) dan mempertahankan seluruh isian original peserta
 func (s *Service) TranslateCV(ctx context.Context, cv *student.CVData) (*student.CVData, string, string, string, error) {
 	if s.provider == nil {
 		return cv, "none", "none", PromptVersion, nil
 	}
 
-	// Siapkan payload esensial untuk LLM (sangat hemat token)
-	payload := &TranslationPayload{
-		NamaRomaji:     cv.NamaRomaji,
-		Panggilan:      cv.PanggilanKatakana,
-		TempatLahir:    cv.TempatLahir,
-		Hobi:           cv.Hobi,
-		TujuanJepang:   cv.TujuanJepang,
-		TargetTabungan: cv.TargetTabungan,
-		RencanaPulang:  cv.RencanaPulang,
-	}
+	needNamaKatakana := strings.TrimSpace(cv.NamaKatakana) == "" && strings.TrimSpace(cv.NamaRomaji) != ""
+	needPanggilanKatakana := strings.TrimSpace(cv.PanggilanKatakana) == "" && strings.TrimSpace(cv.PanggilanRomaji) != ""
+	needTargetTabungan := strings.TrimSpace(cv.TargetTabungan) != ""
 
-	for i, edu := range cv.Pendidikan {
-		if strings.TrimSpace(edu.Jurusan) != "" {
-			payload.Pendidikan = append(payload.Pendidikan, EduPayload{
-				Index:   i,
-				Jurusan: edu.Jurusan,
-			})
-		}
-	}
-
-	for i, job := range cv.Pekerjaan {
-		if strings.TrimSpace(job.Rincian) != "" {
-			payload.Pekerjaan = append(payload.Pekerjaan, JobPayload{
-				Index:   i,
-				Rincian: job.Rincian,
-			})
-		}
-	}
-
-	for i, fam := range cv.Keluarga {
-		// Cek dulu apakah pekerjaan keluarga ada di kamus glosarium baku lokal
-		if val, ok := s.glossary.Lookup(fam.Pekerjaan); ok {
-			cv.Keluarga[i].Pekerjaan = val
-		} else if strings.TrimSpace(fam.Pekerjaan) != "" {
-			payload.Keluarga = append(payload.Keluarga, FamilyPayload{
-				Index:     i,
-				Pekerjaan: fam.Pekerjaan,
-			})
-		}
-	}
-
-	// Panggil LLM dengan prompt ringkas
-	resp, err := s.provider.Translate(ctx, payload, "")
-	if err != nil {
-		return nil, "", "", "", fmt.Errorf("error terjemahan LLM (%s): %w", s.provider.Name(), err)
-	}
-
-	// Terapkan hasil terjemahan
-	// Jika user upload sudah mengisi NamaKatakana, pertahankan input user; hanya pakai LLM jika belum diisi
-	if strings.TrimSpace(cv.NamaKatakana) == "" && resp.NamaKatakana != "" {
-		cv.NamaKatakana = resp.NamaKatakana
-	}
-
-	// Format nama panggilan: pertahankan jika sudah diisi di file upload
-	if strings.TrimSpace(cv.PanggilanKatakana) == "" && resp.Panggilan != "" {
-		cv.PanggilanKatakana = resp.Panggilan
-	}
+	// Pastikan PanggilanRomaji terisi jika kosong
 	if strings.TrimSpace(cv.PanggilanRomaji) == "" {
 		fields := strings.Fields(cv.NamaRomaji)
 		if len(fields) > 0 {
 			cv.PanggilanRomaji = fields[0]
 		}
+	}
+
+	// Jika tidak ada field yang perlu diterjemahkan, langsung kembalikan tanpa memanggil provider eksternal
+	if !needNamaKatakana && !needPanggilanKatakana && !needTargetTabungan {
+		if cv.PanggilanKatakana != "" && cv.PanggilanRomaji != "" {
+			cv.Panggilan = fmt.Sprintf("%s\n%s", cv.PanggilanKatakana, strings.ToUpper(cv.PanggilanRomaji))
+		} else if cv.PanggilanKatakana != "" {
+			cv.Panggilan = cv.PanggilanKatakana
+		}
+		return cv, "none", "none", PromptVersion, nil
+	}
+
+	payload := &TranslationPayload{
+		TargetTabungan: cv.TargetTabungan,
+	}
+	if needNamaKatakana {
+		payload.NamaRomaji = cv.NamaRomaji
+	}
+	if needPanggilanKatakana {
+		payload.Panggilan = cv.PanggilanRomaji
+	}
+
+	resp, err := s.provider.Translate(ctx, payload, "")
+	if err != nil {
+		return nil, "", "", "", fmt.Errorf("error terjemahan LLM (%s): %w", s.provider.Name(), err)
+	}
+
+	// Terapkan hasil terjemahan hanya untuk field yang memang kosong/diminta
+	if needNamaKatakana && resp.NamaKatakana != "" {
+		cv.NamaKatakana = resp.NamaKatakana
+	}
+	if needPanggilanKatakana && resp.Panggilan != "" {
+		cv.PanggilanKatakana = resp.Panggilan
 	}
 	if cv.PanggilanKatakana != "" && cv.PanggilanRomaji != "" {
 		cv.Panggilan = fmt.Sprintf("%s\n%s", cv.PanggilanKatakana, strings.ToUpper(cv.PanggilanRomaji))
@@ -126,61 +107,17 @@ func (s *Service) TranslateCV(ctx context.Context, cv *student.CVData) (*student
 		cv.Panggilan = cv.PanggilanKatakana
 	}
 
-	if resp.TempatLahir != "" {
-		cv.TempatLahir = resp.TempatLahir
-	}
-
-	// Sesuai requirement:
-	// - Alamat (現住所): tetap gunakan bahasa Indonesia asli (jangan digenerate)
-	// - Keahlian (得意・特技), Kelebihan (長所), Kekurangan (短所): samakan dengan CV upload (jangan digenerate)
-
-	if resp.Hobi != "" {
-		cv.Hobi = resp.Hobi
-	}
-	if resp.TujuanJepang != "" {
-		cv.TujuanJepang = resp.TujuanJepang
-	}
 	if resp.TargetTabungan != "" {
 		cv.TargetTabungan = resp.TargetTabungan
 	}
-	if resp.RencanaPulang != "" {
-		cv.RencanaPulang = resp.RencanaPulang
-	}
 
-	for _, eduResp := range resp.Pendidikan {
-		if eduResp.Index >= 0 && eduResp.Index < len(cv.Pendidikan) {
-			cv.Pendidikan[eduResp.Index].Jurusan = eduResp.Jurusan
-		}
-	}
-
-	for _, jobResp := range resp.Pekerjaan {
-		if jobResp.Index >= 0 && jobResp.Index < len(cv.Pekerjaan) {
-			// Sesuai requirement: Nama perusahaan jangan digenerate oleh AI
-			if jobResp.Rincian != "" {
-				cv.Pekerjaan[jobResp.Index].Rincian = jobResp.Rincian
-			}
-		}
-	}
-
-	for _, famResp := range resp.Keluarga {
-		if famResp.Index >= 0 && famResp.Index < len(cv.Keluarga) {
-			if cv.Keluarga[famResp.Index].Pekerjaan == "" || !s.isAlreadyJapanese(cv.Keluarga[famResp.Index].Pekerjaan) {
-				cv.Keluarga[famResp.Index].Pekerjaan = famResp.Pekerjaan
-			}
-		}
-	}
+	// Field yang dipertahankan 100% ORIGINAL sesuai isian peserta (masukan Sensei Jepang):
+	// - TempatLahir (出身地)
+	// - Alamat (現住所)
+	// - Keahlian (得意・特技), Kelebihan (長所), Kekurangan (短所), Hobi (趣味)
+	// - TujuanJepang (志望動機), RencanaPulang (帰国後の予定)
+	// - Pendidikan.Jurusan (専門), Pekerjaan.Perusahaan (会社名), Pekerjaan.Rincian (仕事内容)
+	// - Keluarga.Nama (家族の名前), Keluarga.Pekerjaan (職業)
 
 	return cv, s.provider.Name(), s.provider.Model(), s.provider.PromptVersion(), nil
-}
-
-func (s *Service) isAlreadyJapanese(str string) bool {
-	if s.glossary == nil {
-		return false
-	}
-	for _, v := range s.glossary.terms {
-		if str == v {
-			return true
-		}
-	}
-	return false
 }

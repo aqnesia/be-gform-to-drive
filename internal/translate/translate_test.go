@@ -43,9 +43,22 @@ func TestGlossaryAndTranslationService(t *testing.T) {
 	svc.provider = &MockProvider{}
 
 	cv := &student.CVData{
-		NamaRomaji: "Test Taro",
+		NamaRomaji:    "Test Taro",
+		TempatLahir:   "Ngawi",
+		Hobi:          "Memancing",
+		Kelebihan:     "Rajin",
+		Kekurangan:    "Pelupa",
+		Keahlian:      "Mengelas",
+		TujuanJepang:  "Mencari pengalaman",
+		RencanaPulang: "Membuka usaha",
+		Pendidikan: []student.PendidikanItem{
+			{Tingkat: "SMA", Sekolah: "SMK 1", Jurusan: "Teknik Mesin"},
+		},
+		Pekerjaan: []student.PekerjaanItem{
+			{Perusahaan: "PT Maju", Rincian: "Operator Produksi"},
+		},
 		Keluarga: []student.KeluargaItem{
-			{Hubungan: "Ayah", Pekerjaan: "Petani"},
+			{Hubungan: "Ayah", Nama: "Budi", Pekerjaan: "Petani"},
 		},
 	}
 
@@ -57,8 +70,26 @@ func TestGlossaryAndTranslationService(t *testing.T) {
 	if res.NamaKatakana != "テスト・タロウ" {
 		t.Errorf("Expected katakana テスト・タロウ, got %s", res.NamaKatakana)
 	}
-	if res.Keluarga[0].Pekerjaan != "農業" {
-		t.Errorf("Expected glossary translation 農業, got %s", res.Keluarga[0].Pekerjaan)
+	if res.TempatLahir != "Ngawi" {
+		t.Errorf("Expected TempatLahir original Ngawi, got %s", res.TempatLahir)
+	}
+	if res.Hobi != "Memancing" {
+		t.Errorf("Expected Hobi original Memancing, got %s", res.Hobi)
+	}
+	if res.TujuanJepang != "Mencari pengalaman" {
+		t.Errorf("Expected TujuanJepang original, got %s", res.TujuanJepang)
+	}
+	if res.RencanaPulang != "Membuka usaha" {
+		t.Errorf("Expected RencanaPulang original, got %s", res.RencanaPulang)
+	}
+	if res.Pendidikan[0].Jurusan != "Teknik Mesin" {
+		t.Errorf("Expected Jurusan original, got %s", res.Pendidikan[0].Jurusan)
+	}
+	if res.Pekerjaan[0].Rincian != "Operator Produksi" {
+		t.Errorf("Expected Rincian original, got %s", res.Pekerjaan[0].Rincian)
+	}
+	if res.Keluarga[0].Pekerjaan != "Petani" {
+		t.Errorf("Expected Keluarga.Pekerjaan original Petani, got %s", res.Keluarga[0].Pekerjaan)
 	}
 	t.Logf("Sukses test translate service! provider=%s model=%s ver=%s", provider, model, ver)
 }

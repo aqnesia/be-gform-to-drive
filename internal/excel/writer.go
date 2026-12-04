@@ -234,8 +234,7 @@ func GenerateCV(templatePath string, cv *student.CVData, outputPath string) erro
 	}
 
 	// 7. Hasil Ujian Awal (事前試験結果 - Baris 50)
-	setVal("A50", cv.HasilUjian.BahasaJepang)
-	setVal("C50", cv.HasilUjian.Matematika)
+	// Sesuai masukan Sensei: 日本語試験 (A50) dan 数学 (C50) wajib dikosongkan
 	setVal("D50", cv.HasilUjian.PushUp)
 	setVal("E50", cv.HasilUjian.SitUp)
 	setVal("G50", cv.HasilUjian.Grip)
